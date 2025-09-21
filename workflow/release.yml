@@ -1,0 +1,111 @@
+name: build-and-release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  APP_NAME: DemandUtilityApp
+  PY_VERSION: '3.11'
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: ${{ env.PY_VERSION }} }
+      - run: pip install --upgrade pip && pip install -r requirements.txt pyinstaller
+      - run: |
+          pyinstaller run_app.py \
+            --name $APP_NAME \
+            --onefile \
+            --noconsole \
+            --add-data "app.py:." \
+            --collect-all streamlit \
+            --collect-all altair \
+            --collect-all tornado
+      - run: sha256sum dist/${{ env.APP_NAME }} > dist/${{ env.APP_NAME }}-linux.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ env.APP_NAME }}
+            dist/${{ env.APP_NAME }}-linux.sha256
+
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: ${{ env.PY_VERSION }} }
+      - run: pip install --upgrade pip && pip install -r requirements.txt pyinstaller
+      - run: >
+          pyinstaller run_app.py
+          --name $env:APP_NAME
+          --onefile
+          --noconsole
+          --add-data "app.py;."
+          --collect-all streamlit
+          --collect-all altair
+          --collect-all tornado
+      - shell: bash
+        run: sha256sum dist/${APP_NAME}.exe > dist/${APP_NAME}-windows.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ env.APP_NAME }}.exe
+            dist/${{ env.APP_NAME }}-windows.sha256
+
+  build-macos-universal:
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: ${{ env.PY_VERSION }} }
+      - run: pip install --upgrade pip && pip install -r requirements.txt pyinstaller
+      - run: |
+          pyinstaller run_app.py \
+            --name $APP_NAME \
+            --onefile \
+            --noconsole \
+            --add-data "app.py:." \
+            --collect-all streamlit \
+            --collect-all altair \
+            --collect-all tornado
+      - run: shasum -a 256 dist/${APP_NAME} > dist/${APP_NAME}-macos.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/${{ env.APP_NAME }}
+            dist/${{ env.APP_NAME }}-macos.sha256
+
+  docker:
+    runs-on: ubuntu-22.04
+    needs: [build-linux, build-windows, build-macos-universal]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ env.IMAGE_NAME }}
+          tags: |
+            type=ref,event=tag
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          file: Dockerfile

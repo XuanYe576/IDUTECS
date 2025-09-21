@@ -1,0 +1,3 @@
+([('DemandUtilityApp',
+   '/Users/zhuowenfeng6626/Downloads/IDUTECS/dist/DemandUtilityApp',
+   'EXECUTABLE')],)
